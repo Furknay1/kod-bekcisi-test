@@ -113,6 +113,45 @@ describe('renderComment', () => {
     expect(body).toContain('**Written with AI?** No sign of it. _No known AI tool left a trace');
   });
 
+  it('lists dependency findings with where they are and why they matter', async () => {
+    const signals: Signal[] = [
+      {
+        id: 'dependencies',
+        points: 85,
+        findings: [
+          { ecosystem: 'npm', name: 'left-padx', file: 'package.json', line: 12, status: 'missing' },
+          { ecosystem: 'npm', name: '@acme/ui', file: 'package.json', line: 13, status: 'maybe-private' },
+          { ecosystem: 'pypi', name: 'brandnew', file: 'requirements.txt', status: 'new', ageDays: 3 },
+          { ecosystem: 'pypi', name: 'fresh', file: 'requirements.txt', line: 2, status: 'new', ageDays: 0 },
+        ],
+      },
+    ];
+    const risk = assessRisk(signals, defaultConfig());
+    const en = renderComment(await sample(), risk, 'en');
+    expect(en).toContain('- **New dependencies** · +85');
+    expect(en).toContain('  - `left-padx` (`package.json` line 12): does not exist on npm');
+    expect(en).toContain('  - `@acme/ui` (`package.json` line 13): not on public npm; if it is a private package');
+    expect(en).toContain('  - `brandnew` (`requirements.txt`): first published on PyPI 3 days ago');
+    expect(en).toContain('first published on PyPI today');
+    expect(en).toContain('  - A package that does not exist cannot be installed.');
+
+    const tr = renderComment(await sample(), risk, 'tr');
+    expect(tr).toContain('- **Yeni bağımlılıklar** · +85');
+    expect(tr).toContain('`left-padx` (`package.json` satır 12): npm üzerinde böyle bir paket yok');
+    expect(tr).toContain('PyPI üzerinde ilk kez 3 gün önce yayımlanmış');
+  });
+
+  it('notes packages that could not be checked', async () => {
+    const body = renderComment(await sample(), quiet, 'tr', {
+      uncheckedDependencies: {
+        unreachable: [{ ecosystem: 'npm', name: 'slow', file: 'package.json' }],
+        overLimit: 4,
+      },
+    });
+    expect(body).toContain('- Paket kaydına ulaşılamadı, kontrol edilmedi: `slow`.');
+    expect(body).toContain('- Yalnızca ilk 20 yeni bağımlılık kontrol edildi; 4 tanesi edilmedi.');
+  });
+
   it('explains a failed check', async () => {
     const body = renderComment(await sample(), { ...quiet, level: 'high', score: 70 }, 'en', { failedAt: 'high' });
     expect(body).toContain('**This check is marked as failed because the risk reached `fail-on: high`.**');

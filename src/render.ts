@@ -1,8 +1,17 @@
 import { COMMENT_MARKER } from './comment';
 import { messages, type Messages } from './i18n';
 import type { RiskAssessment } from './score';
+import { MAX_LOOKUPS } from './registry';
 import { MIN_UNTESTED_LINES } from './signals';
-import type { AiDetection, Language, Location, PullRequestData, RiskLevel, Signal } from './types';
+import type {
+  AiDetection,
+  Language,
+  Location,
+  PullRequestData,
+  RiskLevel,
+  Signal,
+  UncheckedDependencies,
+} from './types';
 
 /** Wraps text in an inline code span that survives backticks inside it. */
 export function code(text: string): string {
@@ -46,7 +55,28 @@ function signalDetails(signal: Signal, m: Messages, n: Format): string[] {
         signal.blocks.map((b) => m.repeated(n(b.length), list(b.locations.map(at)))),
         signal.blocks.length,
       );
+    case 'dependencies': {
+      const lines = signal.findings.map((f) => {
+        const where = f.line ? at({ file: f.file, line: f.line }) : code(f.file);
+        const days = f.ageDays === undefined ? '' : m.daysAgo(f.ageDays, n(f.ageDays));
+        return `${code(f.name)} (${where}): ${m.dependency[f.status](m.ecosystem[f.ecosystem], days)}`;
+      });
+      const missing = signal.findings.some((f) => f.status === 'missing');
+      return [...capped(lines, lines.length), ...(missing ? [m.dependencyNote] : [])];
+    }
   }
+}
+
+function dependencyNotes(unchecked: UncheckedDependencies | undefined, m: Messages, n: Format): string[] {
+  if (!unchecked) return [];
+  const notes: string[] = [];
+  const names = unchecked.unreachable.map((d) => code(d.name));
+  if (names.length) {
+    const shown = names.slice(0, MAX_ITEMS).join(', ');
+    notes.push(m.dependencyUnreachable(names.length > MAX_ITEMS ? `${shown} ${m.more(n(names.length - MAX_ITEMS))}` : shown));
+  }
+  if (unchecked.overLimit > 0) notes.push(m.dependencyOverLimit(n(MAX_LOOKUPS), n(unchecked.overLimit)));
+  return notes;
 }
 
 function aiSection(ai: AiDetection, multiplier: number, m: Messages, n: Format): string[] {
@@ -66,6 +96,8 @@ export interface RenderOptions {
   ai?: AiDetection;
   /** Set when the check fails because of the `fail-on` input. */
   failedAt?: RiskLevel | null;
+  /** Added packages the dependency check could not look up. */
+  uncheckedDependencies?: UncheckedDependencies;
 }
 
 export function renderComment(
@@ -90,6 +122,7 @@ export function renderComment(
     pr.isFork && m.fork,
     pr.truncated.files && m.truncatedFiles,
     pr.truncated.commits && m.truncatedCommits,
+    ...dependencyNotes(options.uncheckedDependencies, m, n),
   ].filter((x): x is string => typeof x === 'string');
 
   const signalLines = risk.signals.flatMap(({ signal, points }) => [

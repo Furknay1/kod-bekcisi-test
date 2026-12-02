@@ -95,9 +95,41 @@ export type Signal =
   | { id: 'sensitive'; points: number; hits: { category: SensitiveCategory; files: string[] }[] }
   /** Only where a secret is; the matched text is never kept. */
   | { id: 'secrets'; points: number; hits: (Location & { kind: SecretKind })[] }
-  | { id: 'duplication'; points: number; blocks: { length: number; locations: Location[] }[] };
+  | { id: 'duplication'; points: number; blocks: { length: number; locations: Location[] }[] }
+  | { id: 'dependencies'; points: number; findings: DependencyFinding[] };
 
 export type SignalId = Signal['id'];
+
+export type Ecosystem = 'npm' | 'pypi';
+
+/** A package a pull request adds to a manifest such as package.json or requirements.txt. */
+export interface AddedDependency {
+  ecosystem: Ecosystem;
+  /** Name as checked on the registry (PyPI names are normalised). */
+  name: string;
+  file: string;
+  line?: number;
+}
+
+/**
+ * missing: the public registry does not have it.
+ * maybe-private: a scoped npm package the public registry does not have, which is often a private one.
+ * new: first published less than 30 days ago.
+ */
+export type DependencyStatus = 'missing' | 'maybe-private' | 'new';
+
+export interface DependencyFinding extends AddedDependency {
+  status: DependencyStatus;
+  ageDays?: number;
+}
+
+/** Added packages the action could not look up, so the comment can say so. */
+export interface UncheckedDependencies {
+  /** The registry did not answer in time or returned an error. */
+  unreachable: AddedDependency[];
+  /** Left out because only the first few added packages are looked up. */
+  overLimit: number;
+}
 
 export type AiVerdict = 'yes' | 'likely' | 'no';
 

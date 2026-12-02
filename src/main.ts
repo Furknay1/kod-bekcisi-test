@@ -1,14 +1,26 @@
 import { detectAi } from './ai';
 import { collectPullRequest } from './collect';
 import { upsertComment } from './comment';
-import { loadConfig } from './config';
+import { loadConfig, type Config } from './config';
+import { findAddedDependencies } from './deps';
 import { httpStatus } from './github';
 import { parseLanguage } from './i18n';
 import { applyRiskLabel } from './labels';
+import { createPathRules } from './paths';
+import { checkDependencies, fetchRegistry, type RegistryFetch } from './registry';
 import { renderComment } from './render';
 import { assessRisk, parseFailOn, reaches } from './score';
 import { evaluateSignals } from './signals';
-import type { AiVerdict, GitHubClient, Logger, PullRequestPayload, RiskLevel } from './types';
+import type {
+  AiVerdict,
+  GitHubClient,
+  Logger,
+  PullRequestData,
+  PullRequestPayload,
+  RiskLevel,
+  Signal,
+  UncheckedDependencies,
+} from './types';
 
 export type { Logger } from './types';
 
@@ -29,6 +41,10 @@ export interface RunOptions {
   inputs: RunInputs;
   client: GitHubClient;
   logger: Logger;
+  /** Looks up packages on npm and PyPI; tests pass a fake. */
+  registry?: RegistryFetch;
+  /** Current time, for package ages. */
+  now?: Date;
 }
 
 export interface Review {
@@ -53,7 +69,31 @@ function parseBoolean(value: string | undefined, name: string, logger: Logger): 
   return true;
 }
 
-export async function run({ eventName, payload, inputs, client, logger }: RunOptions): Promise<RunResult> {
+async function dependencyCheck(
+  pr: PullRequestData,
+  config: Config,
+  options: Pick<RunOptions, 'client' | 'logger' | 'registry' | 'now'>,
+): Promise<{ signal: Signal; unchecked: UncheckedDependencies } | null> {
+  const { client, logger } = options;
+  if (config.weights.dependencies === 0) return null;
+  const added = await findAddedDependencies(
+    client,
+    pr,
+    { rules: createPathRules(config), privatePackages: config.privatePackages },
+    logger,
+  );
+  if (added.length === 0) return null;
+  const result = await checkDependencies(added, options.registry ?? fetchRegistry, options.now ?? new Date());
+  const { unreachable, overLimit } = result.unchecked;
+  logger.info(
+    `Dependencies: ${added.length} added, ${result.signal.findings.length} flagged` +
+      `${unreachable.length ? `, ${unreachable.length} unreachable` : ''}${overLimit ? `, ${overLimit} over the limit` : ''}.`,
+  );
+  return result;
+}
+
+export async function run(options: RunOptions): Promise<RunResult> {
+  const { eventName, payload, inputs, client, logger } = options;
   if (!(SUPPORTED_EVENTS as readonly string[]).includes(eventName) || !payload.pull_request) {
     const reason = `Event "${eventName}" is not a pull request event; nothing to review.`;
     logger.info(reason);
@@ -81,12 +121,18 @@ export async function run({ eventName, payload, inputs, client, logger }: RunOpt
   const config = await loadConfig(client, configPath, pr.baseSha, logger);
   const ai = detectAi(pr);
   logger.info(`AI authorship: ${ai.verdict}${ai.tools.length ? ` (${ai.tools.join(', ')})` : ''}.`);
-  const risk = assessRisk(evaluateSignals(pr, config), config, ai.verdict);
+  const deps = await dependencyCheck(pr, config, options);
+  const signals = [...evaluateSignals(pr, config), ...(deps ? [deps.signal] : [])];
+  const risk = assessRisk(signals, config, ai.verdict);
   logger.info(`Risk score ${risk.score}/100 (${risk.level}).`);
 
   const failed = failOn !== null && reaches(risk.level, failOn);
   const review: Review = {
-    body: renderComment(pr, risk, lang, { ai, failedAt: failed ? failOn : null }),
+    body: renderComment(pr, risk, lang, {
+      ai,
+      failedAt: failed ? failOn : null,
+      ...(deps ? { uncheckedDependencies: deps.unchecked } : {}),
+    }),
     score: risk.score,
     level: risk.level,
     ai: ai.verdict,

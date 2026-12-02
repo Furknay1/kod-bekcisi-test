@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { COMMENT_MARKER } from '../src/comment';
 import { run, type RunInputs } from '../src/main';
+import type { RegistryFetch } from '../src/registry';
 import { addedFile, BASE_SHA, commit, FakeGitHub, file, payload } from './fakes';
 
 function setup() {
@@ -9,9 +10,15 @@ function setup() {
   gh.commits = [commit('feat')];
   const log = { infos: [] as string[], warnings: [] as string[] };
   const logger = { info: (m: string) => log.infos.push(m), warning: (m: string) => log.warnings.push(m) };
+  /** Registry URLs looked up; the fake registry has no packages. */
+  const registryCalls: string[] = [];
+  const registry: RegistryFetch = async (url) => {
+    registryCalls.push(url);
+    return { status: 404 };
+  };
   const go = (inputs: RunInputs = {}, eventName = 'pull_request') =>
-    run({ eventName, payload: { pull_request: payload() }, inputs, client: gh, logger });
-  return { gh, log, logger, go };
+    run({ eventName, payload: { pull_request: payload() }, inputs, client: gh, logger, registry });
+  return { gh, log, logger, go, registryCalls };
 }
 
 /** A PR that changes auth, payments and CI without tests: high risk under the defaults. */
@@ -91,6 +98,31 @@ describe('run', () => {
     expect(result).toMatchObject({ ai: 'yes', score: 34, level: 'medium' });
     expect(log.infos).toContain('AI authorship: yes (Claude).');
     expect(gh.comments[0]!.body).toContain('**Written with AI?** Yes (Claude) · score ×1.25');
+  });
+
+  it('checks added dependencies on the registry and scores a missing one as high risk', async () => {
+    const { gh, log, go, registryCalls } = setup();
+    const head = payload().head.sha;
+    gh.files = [file('package.json', 1, 0)];
+    gh.contents[`${BASE_SHA}:package.json`] = '{"dependencies":{"react":"^19"}}';
+    gh.contents[`${head}:package.json`] = '{"dependencies":{"react":"^19","left-padx":"^1"}}';
+
+    const result = await go();
+    // dependencies 60 + sensitive (dependencies) 10
+    expect(result).toMatchObject({ score: 70, level: 'high' });
+    expect(registryCalls).toEqual(['https://registry.npmjs.org/left-padx']);
+    expect(log.infos).toContain('Dependencies: 1 added, 1 flagged.');
+    expect(gh.comments[0]!.body).toContain('`left-padx` (`package.json` line 1): does not exist on npm');
+  });
+
+  it('does not contact registries when the dependency weight is 0', async () => {
+    const { gh, go, registryCalls } = setup();
+    gh.files = [file('package.json', 1, 0, { status: 'added' })];
+    gh.contents[`${payload().head.sha}:package.json`] = '{"dependencies":{"left-padx":"^1"}}';
+    gh.contents[`${BASE_SHA}:.github/kod-bekcisi.yml`] = 'weights:\n  dependencies: 0\n';
+    const result = await go();
+    expect(result).toMatchObject({ score: 10, level: 'low' });
+    expect(registryCalls).toEqual([]);
   });
 
   it('can be told not to label', async () => {

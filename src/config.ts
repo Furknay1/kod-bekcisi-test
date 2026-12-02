@@ -10,18 +10,21 @@ export interface Config {
   sensitivePaths: string[];
   /** Extra globs left out of the review, on top of lock files, dist/ and the like. */
   ignorePaths: string[];
+  /** Package names (globs) never looked up on public registries, such as internal ones. */
+  privatePackages: string[];
   /** Multiplies the score when the PR was ("yes") or probably was ("likely") written with AI. */
   aiMultiplier: { yes: number; likely: number };
 }
 
-export const SIGNAL_IDS: readonly SignalId[] = ['size', 'tests', 'sensitive', 'secrets', 'duplication'];
+export const SIGNAL_IDS: readonly SignalId[] = ['size', 'tests', 'sensitive', 'secrets', 'duplication', 'dependencies'];
 
 export function defaultConfig(): Config {
   return {
     thresholds: { medium: 30, high: 60 },
-    weights: { size: 1, tests: 1, sensitive: 1, secrets: 1, duplication: 1 },
+    weights: { size: 1, tests: 1, sensitive: 1, secrets: 1, duplication: 1, dependencies: 1 },
     sensitivePaths: [],
     ignorePaths: [],
+    privatePackages: [],
     aiMultiplier: { yes: 1.25, likely: 1.1 },
   };
 }
@@ -89,6 +92,9 @@ export function parseConfig(text: string): { config: Config; warnings: string[] 
         break;
       case 'ignore-paths':
         config.ignorePaths = readGlobs(value, key, warnings);
+        break;
+      case 'private-packages':
+        config.privatePackages = readGlobs(value, key, warnings);
         break;
       case 'ai-multiplier':
         readNumbers(value, key, ['yes', 'likely'] as const, [1, 3], config.aiMultiplier, warnings);

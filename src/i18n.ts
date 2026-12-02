@@ -1,6 +1,8 @@
 import type {
   AiEvidenceKind,
   AiVerdict,
+  DependencyStatus,
+  Ecosystem,
   Language,
   RiskLevel,
   SecretKind,
@@ -22,6 +24,12 @@ export interface Messages {
   secretNote: string;
   at: (file: string, line: string) => string;
   repeated: (lines: string, where: string) => string;
+  ecosystem: Record<Ecosystem, string>;
+  dependency: Record<DependencyStatus, (registry: string, days: string) => string>;
+  daysAgo: (days: number, formatted: string) => string;
+  dependencyNote: string;
+  dependencyUnreachable: (list: string) => string;
+  dependencyOverLimit: (checked: string, rest: string) => string;
   more: (count: string) => string;
   failed: (threshold: string) => string;
   details: string;
@@ -55,6 +63,7 @@ export const messages: Record<Language, Messages> = {
       sensitive: 'Sensitive files',
       secrets: 'Possible secret',
       duplication: 'Repeated code',
+      dependencies: 'New dependencies',
     },
     size: (lines, files) => `${lines} lines changed across ${files} files.`,
     testsMissing: (lines, files) => `${lines} lines of code added in ${files} files, and no test file changed.`,
@@ -83,6 +92,18 @@ export const messages: Record<Language, Messages> = {
       'The value is not shown here. If it is real, revoke it: deleting it from the branch does not remove it from git history.',
     at: (file, line) => `${file} line ${line}`,
     repeated: (lines, where) => `${lines} lines repeated: ${where}`,
+    ecosystem: { npm: 'npm', pypi: 'PyPI' },
+    dependency: {
+      missing: (registry) => `does not exist on ${registry}`,
+      'maybe-private': (registry) =>
+        `not on public ${registry}; if it is a private package, add it to \`private-packages\` in the settings`,
+      new: (registry, days) => `first published on ${registry} ${days}`,
+    },
+    daysAgo: (days, formatted) => (days === 0 ? 'today' : days === 1 ? 'yesterday' : `${formatted} days ago`),
+    dependencyNote:
+      'A package that does not exist cannot be installed. AI tools sometimes invent package names, and anyone can register such a name with harmful code.',
+    dependencyUnreachable: (list) => `Could not reach the package registry for ${list}; not checked.`,
+    dependencyOverLimit: (checked, rest) => `Only the first ${checked} new dependencies were checked; ${rest} more were not.`,
     more: (count) => `and ${count} more`,
     failed: (threshold) => `This check is marked as failed because the risk reached ${threshold}.`,
     details: 'Pull request details',
@@ -121,6 +142,7 @@ export const messages: Record<Language, Messages> = {
       sensitive: 'Hassas dosyalar',
       secrets: 'Olası gizli bilgi',
       duplication: 'Tekrar eden kod',
+      dependencies: 'Yeni bağımlılıklar',
     },
     size: (lines, files) => `${files} dosyada ${lines} satır değişti.`,
     testsMissing: (lines, files) => `${files} dosyaya ${lines} satır kod eklendi, hiçbir test dosyası değişmedi.`,
@@ -149,6 +171,18 @@ export const messages: Record<Language, Messages> = {
       'Değer burada gösterilmiyor. Gerçekse iptal edin: daldan silmek, değeri git geçmişinden silmez.',
     at: (file, line) => `${file} satır ${line}`,
     repeated: (lines, where) => `${lines} satır tekrar ediyor: ${where}`,
+    ecosystem: { npm: 'npm', pypi: 'PyPI' },
+    dependency: {
+      missing: (registry) => `${registry} üzerinde böyle bir paket yok`,
+      'maybe-private': (registry) =>
+        `herkese açık ${registry} üzerinde yok; özel bir paketse ayarlarda \`private-packages\` listesine ekleyin`,
+      new: (registry, days) => `${registry} üzerinde ilk kez ${days} yayımlanmış`,
+    },
+    daysAgo: (days, formatted) => (days === 0 ? 'bugün' : days === 1 ? 'dün' : `${formatted} gün önce`),
+    dependencyNote:
+      'Var olmayan bir paket kurulamaz. YZ araçları bazen paket adı uydurur ve böyle bir adı herkes zararlı kodla kaydedebilir.',
+    dependencyUnreachable: (list) => `Paket kaydına ulaşılamadı, kontrol edilmedi: ${list}.`,
+    dependencyOverLimit: (checked, rest) => `Yalnızca ilk ${checked} yeni bağımlılık kontrol edildi; ${rest} tanesi edilmedi.`,
     more: (count) => `ve ${count} tane daha`,
     failed: (threshold) => `Risk ${threshold} eşiğine ulaştığı için bu kontrol başarısız olarak işaretlendi.`,
     details: 'PR bilgileri',

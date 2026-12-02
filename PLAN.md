@@ -1,6 +1,6 @@
 # YZ Kod Bekçisi: Yapım Planı
 
-**Durum:** M1, M2 ve M3 tamamlandı (2 Aralık 2026). M3 (YZ yazarlık tespiti) birim testlerinde doğrulandı; gerçek PR testi bekleniyor.
+**Durum:** M1–M4 tamamlandı (2 Aralık 2026). M3 (YZ yazarlık tespiti) ve M4 (bağımlılık kontrolü) birim testlerinde ve gerçek npm/PyPI kayıtlarına karşı doğrulandı; gerçek PR testleri bekleniyor.
 
 ## Ürün tek cümlede
 Bir depoya eklenen ve her PR'da çalışan bir **GitHub Action**. PR'ın YZ tarafından yazılıp yazılmadığını tespit eder, kurallara göre 0–100 arası bir **risk puanı** hesaplar ve PR'a gerekçeli bir yorum bırakır. API anahtarı verilirse bir LLM de bu yoruma açıklama ekler.

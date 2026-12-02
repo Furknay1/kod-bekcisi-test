@@ -20,6 +20,8 @@ describe('parseConfig', () => {
         '  - "src/core/**"',
         'ignore-paths:',
         '  - generated/**',
+        'private-packages:',
+        '  - "@acme/*"',
         'ai-multiplier:',
         '  yes: 1.5',
       ].join('\n'),
@@ -27,9 +29,10 @@ describe('parseConfig', () => {
     expect(warnings).toEqual([]);
     expect(config).toEqual({
       thresholds: { medium: 20, high: 50 },
-      weights: { size: 0, tests: 1, sensitive: 1, secrets: 2, duplication: 1 },
+      weights: { size: 0, tests: 1, sensitive: 1, secrets: 2, duplication: 1, dependencies: 1 },
       sensitivePaths: ['src/core/**'],
       ignorePaths: ['generated/**'],
+      privatePackages: ['@acme/*'],
       aiMultiplier: { yes: 1.5, likely: 1.1 },
     });
   });
@@ -41,7 +44,7 @@ describe('parseConfig', () => {
     expect(config).toEqual(defaultConfig());
     expect(warnings).toEqual([
       '"weights.size" must be a number from 0 to 5; ignored.',
-      'Unknown key "weights.speed"; expected one of: size, tests, sensitive, secrets, duplication.',
+      'Unknown key "weights.speed"; expected one of: size, tests, sensitive, secrets, duplication, dependencies.',
       'Unknown key "colour"; ignored.',
       '"ignore-paths" must be a list of glob patterns; ignored.',
     ]);
