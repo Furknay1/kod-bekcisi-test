@@ -1,7 +1,22 @@
-import type { Language } from './types';
+import type { Language, RiskLevel, SecretKind, SensitiveCategory, SignalId } from './types';
 
 export interface Messages {
   title: string;
+  level: Record<RiskLevel, string>;
+  signalsHeading: string;
+  noSignals: string;
+  signal: Record<SignalId, string>;
+  size: (lines: string, files: string) => string;
+  testsMissing: (lines: string, files: string) => string;
+  testsDeleted: (list: string) => string;
+  category: Record<SensitiveCategory, string>;
+  secret: Record<SecretKind, string>;
+  secretNote: string;
+  at: (file: string, line: string) => string;
+  repeated: (lines: string, where: string) => string;
+  more: (count: string) => string;
+  failed: (threshold: string) => string;
+  details: string;
   filesChanged: string;
   lines: string;
   commits: string;
@@ -18,6 +33,46 @@ export interface Messages {
 export const messages: Record<Language, Messages> = {
   en: {
     title: 'Kod Bekçisi',
+    level: { low: 'Low risk', medium: 'Medium risk', high: 'High risk' },
+    signalsHeading: 'What raised the score',
+    noSignals: 'No risk signals found.',
+    signal: {
+      size: 'Large change',
+      tests: 'Tests',
+      sensitive: 'Sensitive files',
+      secrets: 'Possible secret',
+      duplication: 'Repeated code',
+    },
+    size: (lines, files) => `${lines} lines changed across ${files} files.`,
+    testsMissing: (lines, files) => `${lines} lines of code added in ${files} files, and no test file changed.`,
+    testsDeleted: (list) => `Test files deleted: ${list}.`,
+    category: {
+      auth: 'authentication',
+      payment: 'payments',
+      migration: 'database migrations',
+      ci: 'CI workflows',
+      infra: 'infrastructure',
+      dependencies: 'dependencies',
+      custom: 'marked sensitive in settings',
+    },
+    secret: {
+      'aws-access-key': 'AWS access key',
+      'github-token': 'GitHub token',
+      'private-key': 'private key',
+      'slack-token': 'Slack token',
+      'stripe-key': 'Stripe live key',
+      'google-api-key': 'Google API key',
+      'anthropic-key': 'Anthropic API key',
+      'openai-key': 'OpenAI API key',
+      'generic-secret': 'hard-coded secret',
+    },
+    secretNote:
+      'The value is not shown here. If it is real, revoke it: deleting it from the branch does not remove it from git history.',
+    at: (file, line) => `${file} line ${line}`,
+    repeated: (lines, where) => `${lines} lines repeated: ${where}`,
+    more: (count) => `and ${count} more`,
+    failed: (threshold) => `This check is marked as failed because the risk reached ${threshold}.`,
+    details: 'Pull request details',
     filesChanged: 'Files changed',
     lines: 'Lines',
     commits: 'Commits',
@@ -27,11 +82,51 @@ export const messages: Record<Language, Messages> = {
     fork: 'This pull request comes from a fork.',
     truncatedFiles: 'GitHub returned only part of the file list (API limit); the review covers the files it returned.',
     truncatedCommits: 'GitHub returned only part of the commit list (API limit).',
-    comingSoon: 'Risk scoring and AI-authorship detection are coming in the next release.',
+    comingSoon: 'AI-authorship detection is coming in the next release.',
     updatedFor: (sha) => `Updated for commit ${sha}`,
   },
   tr: {
     title: 'Kod Bekçisi',
+    level: { low: 'Düşük risk', medium: 'Orta risk', high: 'Yüksek risk' },
+    signalsHeading: 'Puanı yükseltenler',
+    noSignals: 'Belirgin bir risk sinyali bulunmadı.',
+    signal: {
+      size: 'Büyük değişiklik',
+      tests: 'Testler',
+      sensitive: 'Hassas dosyalar',
+      secrets: 'Olası gizli bilgi',
+      duplication: 'Tekrar eden kod',
+    },
+    size: (lines, files) => `${files} dosyada ${lines} satır değişti.`,
+    testsMissing: (lines, files) => `${files} dosyaya ${lines} satır kod eklendi, hiçbir test dosyası değişmedi.`,
+    testsDeleted: (list) => `Silinen test dosyaları: ${list}.`,
+    category: {
+      auth: 'kimlik doğrulama',
+      payment: 'ödeme',
+      migration: 'veritabanı göçleri',
+      ci: 'CI iş akışları',
+      infra: 'altyapı',
+      dependencies: 'bağımlılıklar',
+      custom: 'ayarlarda hassas işaretlenenler',
+    },
+    secret: {
+      'aws-access-key': 'AWS erişim anahtarı',
+      'github-token': 'GitHub token',
+      'private-key': 'özel anahtar',
+      'slack-token': 'Slack token',
+      'stripe-key': 'Stripe canlı anahtarı',
+      'google-api-key': 'Google API anahtarı',
+      'anthropic-key': 'Anthropic API anahtarı',
+      'openai-key': 'OpenAI API anahtarı',
+      'generic-secret': 'koda gömülü gizli değer',
+    },
+    secretNote:
+      'Değer burada gösterilmiyor. Gerçekse iptal edin: daldan silmek, değeri git geçmişinden silmez.',
+    at: (file, line) => `${file} satır ${line}`,
+    repeated: (lines, where) => `${lines} satır tekrar ediyor: ${where}`,
+    more: (count) => `ve ${count} tane daha`,
+    failed: (threshold) => `Risk ${threshold} eşiğine ulaştığı için bu kontrol başarısız olarak işaretlendi.`,
+    details: 'PR bilgileri',
     filesChanged: 'Değişen dosya',
     lines: 'Satır',
     commits: 'Commit',
@@ -41,7 +136,7 @@ export const messages: Record<Language, Messages> = {
     fork: "Bu PR bir fork'tan geliyor.",
     truncatedFiles: 'GitHub dosya listesinin yalnızca bir kısmını döndürdü (API sınırı); inceleme dönen dosyaları kapsıyor.',
     truncatedCommits: 'GitHub commit listesinin yalnızca bir kısmını döndürdü (API sınırı).',
-    comingSoon: 'Risk puanı ve YZ yazarlık tespiti bir sonraki sürümde geliyor.',
+    comingSoon: 'YZ yazarlık tespiti bir sonraki sürümde geliyor.',
     updatedFor: (sha) => `${sha} commit'i için güncellendi`,
   },
 };

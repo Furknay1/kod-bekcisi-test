@@ -31,6 +31,10 @@ export interface PullRequestData {
   headRef: string;
   headSha: string;
   baseRef: string;
+  /** Commit the PR targets; config is read from here so a PR cannot loosen its own rules. */
+  baseSha: string;
+  /** Label names on the PR when the event fired. */
+  labels: string[];
   isFork: boolean;
   draft: boolean;
   files: ChangedFile[];
@@ -52,7 +56,48 @@ export interface GitHubClient {
   listComments(issueNumber: number): Promise<IssueComment[]>;
   createComment(issueNumber: number, body: string): Promise<number>;
   updateComment(commentId: number, body: string): Promise<void>;
+  /** Text of a file at a commit, or null when it does not exist. */
+  getFileContent(path: string, ref: string): Promise<string | null>;
+  createLabel(name: string, color: string, description: string): Promise<void>;
+  addLabels(issueNumber: number, labels: string[]): Promise<void>;
+  removeLabel(issueNumber: number, name: string): Promise<void>;
 }
+
+export interface Logger {
+  info(message: string): void;
+  warning(message: string): void;
+}
+
+export type RiskLevel = 'low' | 'medium' | 'high';
+
+export type SensitiveCategory = 'auth' | 'payment' | 'migration' | 'ci' | 'infra' | 'dependencies' | 'custom';
+
+export type SecretKind =
+  | 'aws-access-key'
+  | 'github-token'
+  | 'private-key'
+  | 'slack-token'
+  | 'stripe-key'
+  | 'google-api-key'
+  | 'anthropic-key'
+  | 'openai-key'
+  | 'generic-secret';
+
+export interface Location {
+  file: string;
+  line: number;
+}
+
+/** One rule-based risk signal. `points` is the raw score before config weights. */
+export type Signal =
+  | { id: 'size'; points: number; lines: number; files: number }
+  | { id: 'tests'; points: number; codeFiles: string[]; codeLines: number; testsTouched: boolean; deletedTests: string[] }
+  | { id: 'sensitive'; points: number; hits: { category: SensitiveCategory; files: string[] }[] }
+  /** Only where a secret is; the matched text is never kept. */
+  | { id: 'secrets'; points: number; hits: (Location & { kind: SecretKind })[] }
+  | { id: 'duplication'; points: number; blocks: { length: number; locations: Location[] }[] };
+
+export type SignalId = Signal['id'];
 
 /** Fields read from the `pull_request` webhook payload. */
 export interface PullRequestPayload {
@@ -62,7 +107,8 @@ export interface PullRequestPayload {
   draft?: boolean;
   user: { login: string; type: string } | null;
   head: { ref: string; sha: string; repo: { full_name: string } | null };
-  base: { ref: string; repo: { full_name: string } };
+  base: { ref: string; sha: string; repo: { full_name: string } };
+  labels?: { name: string }[];
   changed_files?: number;
   commits?: number;
   additions?: number;

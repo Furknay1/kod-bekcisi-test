@@ -1,6 +1,8 @@
 import { COMMENT_MARKER } from './comment';
-import { messages } from './i18n';
-import type { Language, PullRequestData } from './types';
+import { messages, type Messages } from './i18n';
+import type { RiskAssessment } from './score';
+import { MIN_UNTESTED_LINES } from './signals';
+import type { Language, Location, PullRequestData, RiskLevel, Signal } from './types';
 
 /** Wraps text in an inline code span that survives backticks inside it. */
 export function code(text: string): string {
@@ -10,9 +12,56 @@ export function code(text: string): string {
   return `${fence}${pad}${text}${pad}${fence}`;
 }
 
-export function renderComment(pr: PullRequestData, lang: Language): string {
+const LEVEL_ICON: Record<RiskLevel, string> = { low: '🟢', medium: '🟡', high: '🔴' };
+const MAX_ITEMS = 5;
+
+type Format = (value: number) => string;
+
+function signalDetails(signal: Signal, m: Messages, n: Format): string[] {
+  const list = (items: string[]) => {
+    const shown = items.slice(0, MAX_ITEMS).join(', ');
+    const rest = items.length - MAX_ITEMS;
+    return rest > 0 ? `${shown} ${m.more(n(rest))}` : shown;
+  };
+  const at = (l: Location) => m.at(code(l.file), n(l.line));
+  const capped = (lines: string[], total: number) =>
+    total > MAX_ITEMS ? [...lines.slice(0, MAX_ITEMS), m.more(n(total - MAX_ITEMS))] : lines;
+
+  switch (signal.id) {
+    case 'size':
+      return [m.size(n(signal.lines), n(signal.files))];
+    case 'tests':
+      return [
+        ...(!signal.testsTouched && signal.codeLines >= MIN_UNTESTED_LINES
+          ? [m.testsMissing(n(signal.codeLines), n(signal.codeFiles.length))]
+          : []),
+        ...(signal.deletedTests.length ? [m.testsDeleted(list(signal.deletedTests.map(code)))] : []),
+      ];
+    case 'sensitive':
+      return signal.hits.map((h) => `${m.category[h.category]}: ${list(h.files.map(code))}`);
+    case 'secrets':
+      return [...capped(signal.hits.map((h) => `${at(h)}: ${m.secret[h.kind]}`), signal.hits.length), m.secretNote];
+    case 'duplication':
+      return capped(
+        signal.blocks.map((b) => m.repeated(n(b.length), list(b.locations.map(at)))),
+        signal.blocks.length,
+      );
+  }
+}
+
+export interface RenderOptions {
+  /** Set when the check fails because of the `fail-on` input. */
+  failedAt?: RiskLevel | null;
+}
+
+export function renderComment(
+  pr: PullRequestData,
+  risk: RiskAssessment,
+  lang: Language,
+  options: RenderOptions = {},
+): string {
   const m = messages[lang];
-  const n = (value: number) => value.toLocaleString(lang === 'tr' ? 'tr-TR' : 'en-US');
+  const n: Format = (value) => value.toLocaleString(lang === 'tr' ? 'tr-TR' : 'en-US');
 
   const rows: [string, string][] = [
     [m.filesChanged, n(pr.totals.files)],
@@ -29,16 +78,29 @@ export function renderComment(pr: PullRequestData, lang: Language): string {
     pr.truncated.commits && m.truncatedCommits,
   ].filter((x): x is string => typeof x === 'string');
 
+  const signalLines = risk.signals.flatMap(({ signal, points }) => [
+    `- **${m.signal[signal.id]}** · +${n(points)}`,
+    ...signalDetails(signal, m, n).map((d) => `  - ${d}`),
+  ]);
+
   return [
     COMMENT_MARKER,
-    `### 🛡️ ${m.title}`,
+    `### 🛡️ ${m.title}: ${LEVEL_ICON[risk.level]} ${m.level[risk.level]} · ${n(risk.score)}/100`,
+    '',
+    ...(options.failedAt ? [`**${m.failed(code(`fail-on: ${options.failedAt}`))}**`, ''] : []),
+    ...(signalLines.length ? [`**${m.signalsHeading}**`, '', ...signalLines] : [m.noSignals]),
+    '',
+    ...notes.map((note) => `- ${note}`),
+    ...(notes.length ? [''] : []),
+    '<details>',
+    `<summary>${m.details}</summary>`,
     '',
     '| | |',
     '|---|---|',
     ...rows.map(([k, v]) => `| ${k} | ${v} |`),
     '',
-    ...notes.map((note) => `- ${note}`),
-    ...(notes.length ? [''] : []),
+    '</details>',
+    '',
     `> ${m.comingSoon}`,
     '',
     `<sub>${m.updatedFor(code(pr.headSha.slice(0, 7)))} · Kod Bekçisi</sub>`,

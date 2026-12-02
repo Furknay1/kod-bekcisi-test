@@ -10,7 +10,12 @@ async function main(): Promise<void> {
   const result = await run({
     eventName: context.eventName,
     payload: context.payload,
-    language: core.getInput('language'),
+    inputs: {
+      language: core.getInput('language'),
+      failOn: core.getInput('fail-on'),
+      addLabel: core.getInput('add-label'),
+      configPath: core.getInput('config-path'),
+    },
     client,
     logger: { info: core.info, warning: core.warning },
   });
@@ -18,6 +23,9 @@ async function main(): Promise<void> {
   if (result.status === 'skipped') return;
   await core.summary.addRaw(result.body, true).write();
   core.setOutput('comment-id', result.status === 'commented' ? String(result.commentId) : '');
+  core.setOutput('score', String(result.score));
+  core.setOutput('level', result.level);
+  if (result.failMessage) core.setFailed(result.failMessage);
 }
 
 main().catch((error: unknown) => {

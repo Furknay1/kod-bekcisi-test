@@ -3,6 +3,12 @@ import type { FileStatus, GitHubClient } from './types';
 
 type Octokit = ReturnType<typeof getOctokit>;
 
+/** HTTP status carried by an Octokit request error, if any. */
+export function httpStatus(error: unknown): number | undefined {
+  const status = (error as { status?: unknown } | null)?.status;
+  return typeof status === 'number' ? status : undefined;
+}
+
 /** Adapts Octokit to the small GitHubClient interface. Lists are fully paginated. */
 export function createGitHubClient(octokit: Octokit, repo: { owner: string; repo: string }): GitHubClient {
   return {
@@ -53,6 +59,29 @@ export function createGitHubClient(octokit: Octokit, repo: { owner: string; repo
 
     async updateComment(commentId, body) {
       await octokit.rest.issues.updateComment({ ...repo, comment_id: commentId, body });
+    },
+
+    async getFileContent(path, ref) {
+      try {
+        const { data } = await octokit.rest.repos.getContent({ ...repo, path, ref });
+        if (Array.isArray(data) || data.type !== 'file' || !('content' in data)) return null;
+        return Buffer.from(data.content, 'base64').toString('utf8');
+      } catch (error) {
+        if (httpStatus(error) === 404) return null;
+        throw error;
+      }
+    },
+
+    async createLabel(name, color, description) {
+      await octokit.rest.issues.createLabel({ ...repo, name, color, description });
+    },
+
+    async addLabels(issueNumber, labels) {
+      await octokit.rest.issues.addLabels({ ...repo, issue_number: issueNumber, labels });
+    },
+
+    async removeLabel(issueNumber, name) {
+      await octokit.rest.issues.removeLabel({ ...repo, issue_number: issueNumber, name });
     },
   };
 }

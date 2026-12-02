@@ -1,67 +1,109 @@
 import { collectPullRequest } from './collect';
 import { upsertComment } from './comment';
+import { loadConfig } from './config';
+import { httpStatus } from './github';
 import { parseLanguage } from './i18n';
+import { applyRiskLabel } from './labels';
 import { renderComment } from './render';
-import type { GitHubClient, PullRequestPayload } from './types';
+import { assessRisk, parseFailOn, reaches } from './score';
+import { evaluateSignals } from './signals';
+import type { GitHubClient, Logger, PullRequestPayload, RiskLevel } from './types';
+
+export type { Logger } from './types';
 
 export const SUPPORTED_EVENTS = ['pull_request', 'pull_request_target'] as const;
+export const DEFAULT_CONFIG_PATH = '.github/kod-bekcisi.yml';
 
-export interface Logger {
-  info(message: string): void;
-  warning(message: string): void;
+/** Raw action inputs. Missing values fall back to the defaults in action.yml. */
+export interface RunInputs {
+  language?: string;
+  failOn?: string;
+  addLabel?: string;
+  configPath?: string;
 }
 
 export interface RunOptions {
   eventName: string;
   payload: { pull_request?: unknown };
-  language: string;
+  inputs: RunInputs;
   client: GitHubClient;
   logger: Logger;
 }
 
-export type RunResult =
-  | { status: 'skipped'; reason: string }
-  | { status: 'commented'; commentId: number; created: boolean; body: string }
-  | { status: 'comment-failed'; body: string; reason: string };
-
-function httpStatus(error: unknown): number | undefined {
-  const status = (error as { status?: unknown } | null)?.status;
-  return typeof status === 'number' ? status : undefined;
+export interface Review {
+  body: string;
+  score: number;
+  level: RiskLevel;
+  /** Set when the `fail-on` threshold was reached; the caller should fail the check with it. */
+  failMessage: string | null;
 }
 
-export async function run({ eventName, payload, language, client, logger }: RunOptions): Promise<RunResult> {
+export type RunResult =
+  | { status: 'skipped'; reason: string }
+  | ({ status: 'commented'; commentId: number; created: boolean } & Review)
+  | ({ status: 'comment-failed'; reason: string } & Review);
+
+function parseBoolean(value: string | undefined, name: string, logger: Logger): boolean {
+  const v = (value ?? '').trim().toLowerCase();
+  if (v === '' || v === 'true') return true;
+  if (v === 'false') return false;
+  logger.warning(`Input "${name}" must be true or false, got "${value}"; using true.`);
+  return true;
+}
+
+export async function run({ eventName, payload, inputs, client, logger }: RunOptions): Promise<RunResult> {
   if (!(SUPPORTED_EVENTS as readonly string[]).includes(eventName) || !payload.pull_request) {
     const reason = `Event "${eventName}" is not a pull request event; nothing to review.`;
     logger.info(reason);
     return { status: 'skipped', reason };
   }
 
-  let lang = parseLanguage(language);
+  let lang = parseLanguage(inputs.language ?? '');
   if (!lang) {
-    logger.warning(`Unknown language "${language}"; falling back to English. Supported: en, tr.`);
+    logger.warning(`Unknown language "${inputs.language}"; falling back to English. Supported: en, tr.`);
     lang = 'en';
   }
+  let failOn = parseFailOn(inputs.failOn ?? '');
+  if (failOn === undefined) {
+    logger.warning(`Unknown fail-on "${inputs.failOn}"; the check will not fail. Supported: none, medium, high.`);
+    failOn = null;
+  }
+  const addLabel = parseBoolean(inputs.addLabel, 'add-label', logger);
+  const configPath = inputs.configPath?.trim() || DEFAULT_CONFIG_PATH;
 
   const pr = await collectPullRequest(client, payload.pull_request as PullRequestPayload);
   logger.info(
     `PR #${pr.number}: ${pr.totals.files} files, +${pr.totals.additions}/-${pr.totals.deletions}, ${pr.totals.commits} commits`,
   );
-  const body = renderComment(pr, lang);
 
+  const config = await loadConfig(client, configPath, pr.baseSha, logger);
+  const risk = assessRisk(evaluateSignals(pr, config), config);
+  logger.info(`Risk score ${risk.score}/100 (${risk.level}).`);
+
+  const failed = failOn !== null && reaches(risk.level, failOn);
+  const review: Review = {
+    body: renderComment(pr, risk, lang, { failedAt: failed ? failOn : null }),
+    score: risk.score,
+    level: risk.level,
+    failMessage: failed ? `Risk level is ${risk.level} (${risk.score}/100), which reaches fail-on: ${failOn}.` : null,
+  };
+
+  let result: RunResult;
   try {
-    const { id, created } = await upsertComment(client, pr.number, body);
+    const { id, created } = await upsertComment(client, pr.number, review.body);
     logger.info(`${created ? 'Created' : 'Updated'} comment ${id}.`);
-    return { status: 'commented', commentId: id, created, body };
+    result = { status: 'commented', commentId: id, created, ...review };
   } catch (error) {
     const status = httpStatus(error);
     // Fork PRs on `pull_request` get a read-only token: report in the job summary instead of failing.
-    if (status === 403 || status === 404) {
-      const reason =
-        `Could not write the pull request comment (HTTP ${status}). The token is probably read-only, ` +
-        'which is normal for pull requests from forks. The result is in the job summary instead.';
-      logger.warning(reason);
-      return { status: 'comment-failed', body, reason };
-    }
-    throw error;
+    if (status !== 403 && status !== 404) throw error;
+    const reason =
+      `Could not write the pull request comment (HTTP ${status}). The token is probably read-only, ` +
+      'which is normal for pull requests from forks. The result is in the job summary instead.';
+    logger.warning(reason);
+    return { status: 'comment-failed', reason, ...review };
   }
+
+  if (addLabel) await applyRiskLabel(client, pr.number, pr.labels, risk.level, lang, logger);
+  return result;
 }
