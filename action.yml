@@ -19,7 +19,7 @@ inputs:
     required: false
     default: none
   add-label:
-    description: Add a risk label (for example "risk: high") to the pull request.
+    description: 'Add a risk label (for example "risk: high") to the pull request.'
     required: false
     default: "true"
   config-path:
