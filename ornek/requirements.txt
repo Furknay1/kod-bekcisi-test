@@ -1,0 +1,2 @@
+requests==2.32.3
+flask-session-guard-x9q7>=1.0
