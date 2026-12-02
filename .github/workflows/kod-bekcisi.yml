@@ -1,0 +1,19 @@
+# Runs Kod Bekçisi from this repository on every pull request (self-test).
+name: Kod Bekçisi
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./
+        with:
+          language: tr

@@ -1,0 +1,24 @@
+name: Kod Bekçisi
+description: Flags AI-written pull requests and scores how risky they are to merge, so reviewers know where to look first.
+author: Kod Bekçisi
+branding:
+  icon: shield
+  color: blue
+
+inputs:
+  github-token:
+    description: Token used to read the pull request and write the review comment.
+    required: false
+    default: ${{ github.token }}
+  language:
+    description: "Language of the pull request comment: en or tr."
+    required: false
+    default: en
+
+outputs:
+  comment-id:
+    description: ID of the Kod Bekçisi comment on the pull request (empty if it could not be written).
+
+runs:
+  using: node24
+  main: dist/index.js
