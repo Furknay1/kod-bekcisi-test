@@ -1,6 +1,6 @@
 # YZ Kod Bekçisi: Yapım Planı
 
-**Durum:** M1 (iskelet) yazıldı ve yerelde doğrulandı (17 test, sahte GitHub API'ye karşı uçtan uca çalıştırma). Gerçek test deposunda deneme bekleniyor.
+**Durum:** M1 tamamlandı (2 Aralık 2026): test deposundaki PR #1'de yorum düştü ve ikinci commit'te aynı yorum güncellendi. Sıradaki: M2, onay bekleniyor.
 
 ## Ürün tek cümlede
 Bir depoya eklenen ve her PR'da çalışan bir **GitHub Action**. PR'ın YZ tarafından yazılıp yazılmadığını tespit eder, kurallara göre 0–100 arası bir **risk puanı** hesaplar ve PR'a gerekçeli bir yorum bırakır. API anahtarı verilirse bir LLM de bu yoruma açıklama ekler.

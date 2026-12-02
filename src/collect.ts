@@ -23,6 +23,8 @@ export async function collectPullRequest(
     headRef: pr.head.ref,
     headSha: pr.head.sha,
     baseRef: pr.base.ref,
+    baseSha: pr.base.sha,
+    labels: (pr.labels ?? []).map((l) => l.name),
     // A deleted fork has no head repo; treat it as a fork since it is not the base repo.
     isFork: headRepo !== pr.base.repo.full_name,
     draft: pr.draft ?? false,

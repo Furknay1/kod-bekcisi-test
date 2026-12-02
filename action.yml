@@ -7,17 +7,33 @@ branding:
 
 inputs:
   github-token:
-    description: Token used to read the pull request and write the review comment.
+    description: Token used to read the pull request and write the review comment and label.
     required: false
     default: ${{ github.token }}
   language:
-    description: "Language of the pull request comment: en or tr."
+    description: "Language of the pull request comment and label: en or tr."
     required: false
     default: en
+  fail-on:
+    description: "Fail the check when the risk reaches this level: none, medium or high. The default only warns."
+    required: false
+    default: none
+  add-label:
+    description: Add a risk label (for example "risk: high") to the pull request.
+    required: false
+    default: "true"
+  config-path:
+    description: Settings file, read from the pull request's base branch.
+    required: false
+    default: .github/kod-bekcisi.yml
 
 outputs:
   comment-id:
     description: ID of the Kod Bekçisi comment on the pull request (empty if it could not be written).
+  score:
+    description: Risk score from 0 to 100.
+  level:
+    description: "Risk level: low, medium or high."
 
 runs:
   using: node24
