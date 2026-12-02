@@ -1,0 +1,8 @@
+{
+  "name": "ornek",
+  "private": true,
+  "dependencies": {
+    "left-pad": "^1.3.0",
+    "express-jwt-validator-pro-x9q7": "^2.1.0"
+  }
+}
