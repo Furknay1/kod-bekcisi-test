@@ -82,6 +82,17 @@ describe('run', () => {
     expect(result).toMatchObject({ score: 0, level: 'low' });
   });
 
+  it('detects AI authorship and applies the multiplier', async () => {
+    const { gh, log, go } = setup();
+    gh.files = [file('src/a.ts', 400)]; // tests 20 + size 7 = 27, ×1.25 = 34
+    gh.commits = [commit('feat\n\nCo-Authored-By: Claude <noreply@anthropic.com>')];
+
+    const result = await go();
+    expect(result).toMatchObject({ ai: 'yes', score: 34, level: 'medium' });
+    expect(log.infos).toContain('AI authorship: yes (Claude).');
+    expect(gh.comments[0]!.body).toContain('**Written with AI?** Yes (Claude) · score ×1.25');
+  });
+
   it('can be told not to label', async () => {
     const { gh, go } = setup();
     await go({ addLabel: 'false' });

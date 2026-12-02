@@ -20,6 +20,8 @@ describe('parseConfig', () => {
         '  - "src/core/**"',
         'ignore-paths:',
         '  - generated/**',
+        'ai-multiplier:',
+        '  yes: 1.5',
       ].join('\n'),
     );
     expect(warnings).toEqual([]);
@@ -28,6 +30,7 @@ describe('parseConfig', () => {
       weights: { size: 0, tests: 1, sensitive: 1, secrets: 2, duplication: 1 },
       sensitivePaths: ['src/core/**'],
       ignorePaths: ['generated/**'],
+      aiMultiplier: { yes: 1.5, likely: 1.1 },
     });
   });
 

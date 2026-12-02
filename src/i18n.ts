@@ -1,4 +1,12 @@
-import type { Language, RiskLevel, SecretKind, SensitiveCategory, SignalId } from './types';
+import type {
+  AiEvidenceKind,
+  AiVerdict,
+  Language,
+  RiskLevel,
+  SecretKind,
+  SensitiveCategory,
+  SignalId,
+} from './types';
 
 export interface Messages {
   title: string;
@@ -26,7 +34,12 @@ export interface Messages {
   fork: string;
   truncatedFiles: string;
   truncatedCommits: string;
-  comingSoon: string;
+  aiHeading: string;
+  aiVerdict: Record<AiVerdict, string>;
+  aiNone: string;
+  multiplier: (factor: string) => string;
+  evidence: Record<AiEvidenceKind, (detail: string, sha: string) => string>;
+  moreCommits: (count: string) => string;
   updatedFor: (sha: string) => string;
 }
 
@@ -82,7 +95,19 @@ export const messages: Record<Language, Messages> = {
     fork: 'This pull request comes from a fork.',
     truncatedFiles: 'GitHub returned only part of the file list (API limit); the review covers the files it returned.',
     truncatedCommits: 'GitHub returned only part of the commit list (API limit).',
-    comingSoon: 'AI-authorship detection is coming in the next release.',
+    aiHeading: 'Written with AI?',
+    aiVerdict: { yes: 'Yes', likely: 'Likely', no: 'No sign of it' },
+    aiNone: 'No known AI tool left a trace; that does not prove a person wrote it.',
+    multiplier: (factor) => `score ×${factor}`,
+    evidence: {
+      'bot-author': (detail) => `pull request opened by ${detail}`,
+      'commit-author': (detail, sha) => `commit ${sha} authored by ${detail}`,
+      'co-author': (detail, sha) => `commit ${sha}: ${detail}`,
+      'commit-message': (detail, sha) => `commit ${sha} message: ${detail}`,
+      branch: (detail) => `branch name ${detail}`,
+      'pr-body': (detail) => `pull request description: ${detail}`,
+    },
+    moreCommits: (count) => `(and ${count} more commits)`,
     updatedFor: (sha) => `Updated for commit ${sha}`,
   },
   tr: {
@@ -136,7 +161,19 @@ export const messages: Record<Language, Messages> = {
     fork: "Bu PR bir fork'tan geliyor.",
     truncatedFiles: 'GitHub dosya listesinin yalnızca bir kısmını döndürdü (API sınırı); inceleme dönen dosyaları kapsıyor.',
     truncatedCommits: 'GitHub commit listesinin yalnızca bir kısmını döndürdü (API sınırı).',
-    comingSoon: 'YZ yazarlık tespiti bir sonraki sürümde geliyor.',
+    aiHeading: 'YZ ile mi yazılmış?',
+    aiVerdict: { yes: 'Evet', likely: 'Muhtemelen', no: 'İz bulunamadı' },
+    aiNone: 'Bilinen bir YZ aracı iz bırakmamış; bu, bir insanın yazdığını kanıtlamaz.',
+    multiplier: (factor) => `puan ×${factor}`,
+    evidence: {
+      'bot-author': (detail) => `PR'ı ${detail} açtı`,
+      'commit-author': (detail, sha) => `${sha} commit'inin yazarı ${detail}`,
+      'co-author': (detail, sha) => `${sha} commit'i: ${detail}`,
+      'commit-message': (detail, sha) => `${sha} commit mesajı: ${detail}`,
+      branch: (detail) => `dal adı ${detail}`,
+      'pr-body': (detail) => `PR açıklaması: ${detail}`,
+    },
+    moreCommits: (count) => `(ve ${count} commit daha)`,
     updatedFor: (sha) => `${sha} commit'i için güncellendi`,
   },
 };

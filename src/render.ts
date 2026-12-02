@@ -2,7 +2,7 @@ import { COMMENT_MARKER } from './comment';
 import { messages, type Messages } from './i18n';
 import type { RiskAssessment } from './score';
 import { MIN_UNTESTED_LINES } from './signals';
-import type { Language, Location, PullRequestData, RiskLevel, Signal } from './types';
+import type { AiDetection, Language, Location, PullRequestData, RiskLevel, Signal } from './types';
 
 /** Wraps text in an inline code span that survives backticks inside it. */
 export function code(text: string): string {
@@ -49,7 +49,21 @@ function signalDetails(signal: Signal, m: Messages, n: Format): string[] {
   }
 }
 
+function aiSection(ai: AiDetection, multiplier: number, m: Messages, n: Format): string[] {
+  if (ai.verdict === 'no') return [`**${m.aiHeading}** ${m.aiVerdict.no}. _${m.aiNone}_`];
+  const tools = ai.tools.length ? ` (${ai.tools.join(', ')})` : '';
+  const factor = multiplier !== 1 ? ` · ${m.multiplier(n(multiplier))}` : '';
+  const items = ai.evidence.map((e) => {
+    const text = m.evidence[e.kind](code(e.detail), e.sha ? code(e.sha) : '');
+    return `- ${text}${e.count > 1 ? ` ${m.moreCommits(n(e.count - 1))}` : ''}`;
+  });
+  const shown = items.length > MAX_ITEMS ? [...items.slice(0, MAX_ITEMS), `- ${m.more(n(items.length - MAX_ITEMS))}`] : items;
+  return [`**${m.aiHeading}** ${m.aiVerdict[ai.verdict]}${tools}${factor}`, '', ...shown];
+}
+
 export interface RenderOptions {
+  /** AI-authorship result; the section is left out when missing. */
+  ai?: AiDetection;
   /** Set when the check fails because of the `fail-on` input. */
   failedAt?: RiskLevel | null;
 }
@@ -88,6 +102,7 @@ export function renderComment(
     `### 🛡️ ${m.title}: ${LEVEL_ICON[risk.level]} ${m.level[risk.level]} · ${n(risk.score)}/100`,
     '',
     ...(options.failedAt ? [`**${m.failed(code(`fail-on: ${options.failedAt}`))}**`, ''] : []),
+    ...(options.ai ? [...aiSection(options.ai, risk.multiplier, m, n), ''] : []),
     ...(signalLines.length ? [`**${m.signalsHeading}**`, '', ...signalLines] : [m.noSignals]),
     '',
     ...notes.map((note) => `- ${note}`),
@@ -100,8 +115,6 @@ export function renderComment(
     ...rows.map(([k, v]) => `| ${k} | ${v} |`),
     '',
     '</details>',
-    '',
-    `> ${m.comingSoon}`,
     '',
     `<sub>${m.updatedFor(code(pr.headSha.slice(0, 7)))} · Kod Bekçisi</sub>`,
   ].join('\n');

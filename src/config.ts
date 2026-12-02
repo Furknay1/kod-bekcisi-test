@@ -10,6 +10,8 @@ export interface Config {
   sensitivePaths: string[];
   /** Extra globs left out of the review, on top of lock files, dist/ and the like. */
   ignorePaths: string[];
+  /** Multiplies the score when the PR was ("yes") or probably was ("likely") written with AI. */
+  aiMultiplier: { yes: number; likely: number };
 }
 
 export const SIGNAL_IDS: readonly SignalId[] = ['size', 'tests', 'sensitive', 'secrets', 'duplication'];
@@ -20,6 +22,7 @@ export function defaultConfig(): Config {
     weights: { size: 1, tests: 1, sensitive: 1, secrets: 1, duplication: 1 },
     sensitivePaths: [],
     ignorePaths: [],
+    aiMultiplier: { yes: 1.25, likely: 1.1 },
   };
 }
 
@@ -86,6 +89,9 @@ export function parseConfig(text: string): { config: Config; warnings: string[] 
         break;
       case 'ignore-paths':
         config.ignorePaths = readGlobs(value, key, warnings);
+        break;
+      case 'ai-multiplier':
+        readNumbers(value, key, ['yes', 'likely'] as const, [1, 3], config.aiMultiplier, warnings);
         break;
       default:
         warnings.push(`Unknown key "${key}"; ignored.`);

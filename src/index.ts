@@ -25,6 +25,7 @@ async function main(): Promise<void> {
   core.setOutput('comment-id', result.status === 'commented' ? String(result.commentId) : '');
   core.setOutput('score', String(result.score));
   core.setOutput('level', result.level);
+  core.setOutput('ai-authored', result.ai);
   if (result.failMessage) core.setFailed(result.failMessage);
 }
 

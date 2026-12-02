@@ -1,6 +1,6 @@
 # YZ Kod Bekçisi: Yapım Planı
 
-**Durum:** M1 ve M2 tamamlandı (2 Aralık 2026). M2, test deposundaki PR #1'de doğrulandı: 90/100 yüksek risk, kırmızı `risk: yüksek` etiketi, tek ve güncellenen yorum. Sıradaki: M3, onay bekleniyor.
+**Durum:** M1, M2 ve M3 tamamlandı (2 Aralık 2026). M3 (YZ yazarlık tespiti) birim testlerinde doğrulandı; gerçek PR testi bekleniyor.
 
 ## Ürün tek cümlede
 Bir depoya eklenen ve her PR'da çalışan bir **GitHub Action**. PR'ın YZ tarafından yazılıp yazılmadığını tespit eder, kurallara göre 0–100 arası bir **risk puanı** hesaplar ve PR'a gerekçeli bir yorum bırakır. API anahtarı verilirse bir LLM de bu yoruma açıklama ekler.

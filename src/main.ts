@@ -1,3 +1,4 @@
+import { detectAi } from './ai';
 import { collectPullRequest } from './collect';
 import { upsertComment } from './comment';
 import { loadConfig } from './config';
@@ -7,7 +8,7 @@ import { applyRiskLabel } from './labels';
 import { renderComment } from './render';
 import { assessRisk, parseFailOn, reaches } from './score';
 import { evaluateSignals } from './signals';
-import type { GitHubClient, Logger, PullRequestPayload, RiskLevel } from './types';
+import type { AiVerdict, GitHubClient, Logger, PullRequestPayload, RiskLevel } from './types';
 
 export type { Logger } from './types';
 
@@ -34,6 +35,7 @@ export interface Review {
   body: string;
   score: number;
   level: RiskLevel;
+  ai: AiVerdict;
   /** Set when the `fail-on` threshold was reached; the caller should fail the check with it. */
   failMessage: string | null;
 }
@@ -77,14 +79,17 @@ export async function run({ eventName, payload, inputs, client, logger }: RunOpt
   );
 
   const config = await loadConfig(client, configPath, pr.baseSha, logger);
-  const risk = assessRisk(evaluateSignals(pr, config), config);
+  const ai = detectAi(pr);
+  logger.info(`AI authorship: ${ai.verdict}${ai.tools.length ? ` (${ai.tools.join(', ')})` : ''}.`);
+  const risk = assessRisk(evaluateSignals(pr, config), config, ai.verdict);
   logger.info(`Risk score ${risk.score}/100 (${risk.level}).`);
 
   const failed = failOn !== null && reaches(risk.level, failOn);
   const review: Review = {
-    body: renderComment(pr, risk, lang, { failedAt: failed ? failOn : null }),
+    body: renderComment(pr, risk, lang, { ai, failedAt: failed ? failOn : null }),
     score: risk.score,
     level: risk.level,
+    ai: ai.verdict,
     failMessage: failed ? `Risk level is ${risk.level} (${risk.score}/100), which reaches fail-on: ${failOn}.` : null,
   };
 

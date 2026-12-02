@@ -4,7 +4,7 @@ import { COMMENT_MARKER } from '../src/comment';
 import { defaultConfig } from '../src/config';
 import { code, renderComment } from '../src/render';
 import { assessRisk, type RiskAssessment } from '../src/score';
-import type { Signal } from '../src/types';
+import type { AiDetection, Signal } from '../src/types';
 import { addedFile, commit, FakeGitHub, file, payload } from './fakes';
 
 async function sample(extra = {}) {
@@ -14,7 +14,7 @@ async function sample(extra = {}) {
   return collectPullRequest(gh, payload(extra));
 }
 
-const quiet: RiskAssessment = { score: 0, level: 'low', signals: [] };
+const quiet: RiskAssessment = { score: 0, level: 'low', signals: [], multiplier: 1 };
 
 describe('renderComment', () => {
   it('renders an English summary with the marker, level and short sha', async () => {
@@ -89,6 +89,28 @@ describe('renderComment', () => {
     const body = renderComment(await sample(), assessRisk(signals, defaultConfig()), 'en');
     expect(body).toContain('`src/auth/f4.ts` and 3 more');
     expect(body).not.toContain('f5.ts');
+  });
+
+  it('shows the AI verdict with its evidence and multiplier', async () => {
+    const ai: AiDetection = {
+      verdict: 'yes',
+      tools: ['Claude'],
+      evidence: [
+        { kind: 'branch', tool: 'Claude', detail: 'claude/login', strength: 'weak', count: 1 },
+        { kind: 'co-author', tool: 'Claude', detail: 'Co-authored-by: Claude <noreply@anthropic.com>', strength: 'strong', sha: '1111111', count: 3 },
+      ],
+    };
+    const risk = assessRisk([{ id: 'size', points: 40, lines: 900, files: 2 }], defaultConfig(), 'yes');
+    const body = renderComment(await sample(), risk, 'tr', { ai });
+    expect(body).toContain('**YZ ile mi yazılmış?** Evet (Claude) · puan ×1,25');
+    expect(body).toContain('- dal adı `claude/login`');
+    expect(body).toContain("- `1111111` commit'i: `Co-authored-by: Claude <noreply@anthropic.com>` (ve 2 commit daha)");
+    expect(body).toContain('🟡 Orta risk · 50/100');
+  });
+
+  it('says when no AI trace was found, without claiming a person wrote it', async () => {
+    const body = renderComment(await sample(), quiet, 'en', { ai: { verdict: 'no', tools: [], evidence: [] } });
+    expect(body).toContain('**Written with AI?** No sign of it. _No known AI tool left a trace');
   });
 
   it('explains a failed check', async () => {

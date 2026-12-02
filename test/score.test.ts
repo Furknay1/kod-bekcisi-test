@@ -37,6 +37,14 @@ describe('assessRisk', () => {
     expect(assessRisk([size(score)], defaultConfig()).level).toBe(level);
   });
 
+  it('raises the score for AI-written pull requests', () => {
+    const config = defaultConfig();
+    expect(assessRisk([size(40)], config, 'yes')).toMatchObject({ score: 50, level: 'medium', multiplier: 1.25 });
+    expect(assessRisk([size(40)], config, 'likely')).toMatchObject({ score: 44, multiplier: 1.1 });
+    expect(assessRisk([size(40)], config, 'no')).toMatchObject({ score: 40, multiplier: 1 });
+    expect(assessRisk([size(90)], config, 'yes').score).toBe(100);
+  });
+
   it('uses thresholds from the settings', () => {
     const config = defaultConfig();
     config.thresholds = { medium: 10, high: 20 };

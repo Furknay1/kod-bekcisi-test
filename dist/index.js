@@ -33765,6 +33765,104 @@ function createGitHubClient(octokit, repo) {
   };
 }
 
+// src/ai.ts
+var TOOLS = [
+  {
+    name: "Claude",
+    login: /^claude(\[bot\])?$/i,
+    identity: /@anthropic\.com>/i,
+    branch: /^claude\//i,
+    body: /generated with \[?claude code\]?|claude\.ai\/code/i
+  },
+  {
+    name: "GitHub Copilot",
+    login: /^(copilot|copilot-swe-agent|github-copilot)(\[bot\])?$/i,
+    identity: /[+<]copilot@users\.noreply\.github\.com>|copilot-swe-agent/i,
+    branch: /^copilot\//i,
+    body: /copilot coding agent|generated (by|with) (github )?copilot/i
+  },
+  {
+    name: "OpenAI Codex",
+    login: /^(chatgpt-codex-connector|codex)(\[bot\])?$/i,
+    identity: /@openai\.com>|chatgpt-codex-connector/i,
+    branch: /^codex\//i,
+    body: /chatgpt\.com\/codex|generated (by|with) (openai )?codex/i
+  },
+  {
+    name: "Cursor",
+    login: /^cursor(\[bot\])?$/i,
+    identity: /@cursor\.(com|sh)>/i,
+    branch: /^cursor\//i,
+    body: /cursor\.com\/(agents|background-agent)|generated (by|with) cursor/i
+  },
+  {
+    name: "Devin",
+    login: /^devin-ai-integration(\[bot\])?$/i,
+    identity: /devin-ai-integration|@cognition(-labs)?\.(ai|com)>/i,
+    branch: /^devin\//i,
+    body: /app\.devin\.ai/i
+  },
+  { name: "Jules", login: /^google-labs-jules(\[bot\])?$/i, identity: /google-labs-jules/i, body: /jules\.google/i },
+  { name: "Aider", identity: /\(aider\)|@aider\.chat>/i, message: /^aider: /i },
+  { name: "Amazon Q", login: /^amazon-q-developer(\[bot\])?$/i, identity: /amazon-q-developer/i },
+  { name: "Sweep", login: /^sweep-ai(\[bot\])?$/i, branch: /^sweep\//i }
+];
+var GENERIC_BODY = /\b(?:generated|written|created|authored)\s+(?:by|with|using)\s+(?:an?\s+)?(ai|llm|chatgpt|gpt-?\d[\w.-]*|gemini|claude|copilot|codex|cursor)\b/i;
+var GENERIC_NAMES = {
+  claude: "Claude",
+  copilot: "GitHub Copilot",
+  codex: "OpenAI Codex",
+  cursor: "Cursor",
+  gemini: "Gemini",
+  chatgpt: "ChatGPT"
+};
+var CO_AUTHOR = /^co-authored-by:\s*(.+)$/gim;
+var MAX_DETAIL = 80;
+function short(text) {
+  const line = text.trim().split("\n")[0] ?? "";
+  return line.length > MAX_DETAIL ? `${line.slice(0, MAX_DETAIL - 1)}\u2026` : line;
+}
+function detectAi(pr) {
+  const evidence = [];
+  const add = (e) => {
+    const same = evidence.find((x) => x.kind === e.kind && x.tool === e.tool && x.detail === e.detail);
+    if (same) same.count++;
+    else evidence.push({ ...e, count: 1 });
+  };
+  for (const tool of TOOLS) {
+    const t = tool.name;
+    if (tool.login?.test(pr.authorLogin)) add({ kind: "bot-author", tool: t, detail: pr.authorLogin, strength: "strong" });
+    if (tool.branch?.test(pr.headRef)) add({ kind: "branch", tool: t, detail: pr.headRef, strength: "weak" });
+    const marker = tool.body?.exec(pr.body);
+    if (marker) add({ kind: "pr-body", tool: t, detail: short(marker[0]), strength: "strong" });
+    for (const c of pr.commits) {
+      const sha = c.sha.slice(0, 7);
+      const who = `${c.authorName ?? ""} <${c.authorEmail ?? ""}>`;
+      if (c.authorLogin && tool.login?.test(c.authorLogin) || tool.identity?.test(who)) {
+        add({ kind: "commit-author", tool: t, detail: c.authorName ?? c.authorLogin ?? "", strength: "strong", sha });
+      }
+      for (const [, coAuthor] of c.message.matchAll(CO_AUTHOR)) {
+        if (coAuthor && tool.identity?.test(coAuthor.trim())) {
+          add({ kind: "co-author", tool: t, detail: short(`Co-authored-by: ${coAuthor}`), strength: "strong", sha });
+        }
+      }
+      if (tool.message?.test(c.message)) {
+        add({ kind: "commit-message", tool: t, detail: short(c.message), strength: "strong", sha });
+      }
+    }
+  }
+  if (!evidence.some((e) => e.kind === "pr-body")) {
+    const hint = GENERIC_BODY.exec(pr.body);
+    if (hint) {
+      const tool = GENERIC_NAMES[hint[1].toLowerCase()] ?? "AI";
+      add({ kind: "pr-body", tool, detail: short(hint[0]), strength: "weak" });
+    }
+  }
+  const weakKinds = new Set(evidence.filter((e) => e.strength === "weak").map((e) => e.kind));
+  const verdict = evidence.some((e) => e.strength === "strong") || weakKinds.size >= 2 ? "yes" : weakKinds.size === 1 ? "likely" : "no";
+  return { verdict, tools: [...new Set(evidence.map((e) => e.tool))], evidence };
+}
+
 // src/collect.ts
 async function collectPullRequest(client, pr) {
   const [files, commits] = await Promise.all([client.listFiles(pr.number), client.listCommits(pr.number)]);
@@ -33822,7 +33920,8 @@ function defaultConfig() {
     thresholds: { medium: 30, high: 60 },
     weights: { size: 1, tests: 1, sensitive: 1, secrets: 1, duplication: 1 },
     sensitivePaths: [],
-    ignorePaths: []
+    ignorePaths: [],
+    aiMultiplier: { yes: 1.25, likely: 1.1 }
   };
 }
 function isRecord(value) {
@@ -33875,6 +33974,9 @@ function parseConfig(text) {
         break;
       case "ignore-paths":
         config.ignorePaths = readGlobs(value, key, warnings);
+        break;
+      case "ai-multiplier":
+        readNumbers(value, key, ["yes", "likely"], [1, 3], config.aiMultiplier, warnings);
         break;
       default:
         warnings.push(`Unknown key "${key}"; ignored.`);
@@ -33956,7 +34058,19 @@ var messages = {
     fork: "This pull request comes from a fork.",
     truncatedFiles: "GitHub returned only part of the file list (API limit); the review covers the files it returned.",
     truncatedCommits: "GitHub returned only part of the commit list (API limit).",
-    comingSoon: "AI-authorship detection is coming in the next release.",
+    aiHeading: "Written with AI?",
+    aiVerdict: { yes: "Yes", likely: "Likely", no: "No sign of it" },
+    aiNone: "No known AI tool left a trace; that does not prove a person wrote it.",
+    multiplier: (factor) => `score \xD7${factor}`,
+    evidence: {
+      "bot-author": (detail) => `pull request opened by ${detail}`,
+      "commit-author": (detail, sha) => `commit ${sha} authored by ${detail}`,
+      "co-author": (detail, sha) => `commit ${sha}: ${detail}`,
+      "commit-message": (detail, sha) => `commit ${sha} message: ${detail}`,
+      branch: (detail) => `branch name ${detail}`,
+      "pr-body": (detail) => `pull request description: ${detail}`
+    },
+    moreCommits: (count) => `(and ${count} more commits)`,
     updatedFor: (sha) => `Updated for commit ${sha}`
   },
   tr: {
@@ -34009,7 +34123,19 @@ var messages = {
     fork: "Bu PR bir fork'tan geliyor.",
     truncatedFiles: "GitHub dosya listesinin yaln\u0131zca bir k\u0131sm\u0131n\u0131 d\xF6nd\xFCrd\xFC (API s\u0131n\u0131r\u0131); inceleme d\xF6nen dosyalar\u0131 kaps\u0131yor.",
     truncatedCommits: "GitHub commit listesinin yaln\u0131zca bir k\u0131sm\u0131n\u0131 d\xF6nd\xFCrd\xFC (API s\u0131n\u0131r\u0131).",
-    comingSoon: "YZ yazarl\u0131k tespiti bir sonraki s\xFCr\xFCmde geliyor.",
+    aiHeading: "YZ ile mi yaz\u0131lm\u0131\u015F?",
+    aiVerdict: { yes: "Evet", likely: "Muhtemelen", no: "\u0130z bulunamad\u0131" },
+    aiNone: "Bilinen bir YZ arac\u0131 iz b\u0131rakmam\u0131\u015F; bu, bir insan\u0131n yazd\u0131\u011F\u0131n\u0131 kan\u0131tlamaz.",
+    multiplier: (factor) => `puan \xD7${factor}`,
+    evidence: {
+      "bot-author": (detail) => `PR'\u0131 ${detail} a\xE7t\u0131`,
+      "commit-author": (detail, sha) => `${sha} commit'inin yazar\u0131 ${detail}`,
+      "co-author": (detail, sha) => `${sha} commit'i: ${detail}`,
+      "commit-message": (detail, sha) => `${sha} commit mesaj\u0131: ${detail}`,
+      branch: (detail) => `dal ad\u0131 ${detail}`,
+      "pr-body": (detail) => `PR a\xE7\u0131klamas\u0131: ${detail}`
+    },
+    moreCommits: (count) => `(ve ${count} commit daha)`,
     updatedFor: (sha) => `${sha} commit'i i\xE7in g\xFCncellendi`
   }
 };
@@ -34369,6 +34495,17 @@ function signalDetails(signal, m, n) {
       );
   }
 }
+function aiSection(ai, multiplier, m, n) {
+  if (ai.verdict === "no") return [`**${m.aiHeading}** ${m.aiVerdict.no}. _${m.aiNone}_`];
+  const tools = ai.tools.length ? ` (${ai.tools.join(", ")})` : "";
+  const factor = multiplier !== 1 ? ` \xB7 ${m.multiplier(n(multiplier))}` : "";
+  const items = ai.evidence.map((e) => {
+    const text = m.evidence[e.kind](code(e.detail), e.sha ? code(e.sha) : "");
+    return `- ${text}${e.count > 1 ? ` ${m.moreCommits(n(e.count - 1))}` : ""}`;
+  });
+  const shown = items.length > MAX_ITEMS ? [...items.slice(0, MAX_ITEMS), `- ${m.more(n(items.length - MAX_ITEMS))}`] : items;
+  return [`**${m.aiHeading}** ${m.aiVerdict[ai.verdict]}${tools}${factor}`, "", ...shown];
+}
 function renderComment(pr, risk, lang, options = {}) {
   const m = messages[lang];
   const n = (value) => value.toLocaleString(lang === "tr" ? "tr-TR" : "en-US");
@@ -34394,6 +34531,7 @@ function renderComment(pr, risk, lang, options = {}) {
     `### \u{1F6E1}\uFE0F ${m.title}: ${LEVEL_ICON[risk.level]} ${m.level[risk.level]} \xB7 ${n(risk.score)}/100`,
     "",
     ...options.failedAt ? [`**${m.failed(code(`fail-on: ${options.failedAt}`))}**`, ""] : [],
+    ...options.ai ? [...aiSection(options.ai, risk.multiplier, m, n), ""] : [],
     ...signalLines.length ? [`**${m.signalsHeading}**`, "", ...signalLines] : [m.noSignals],
     "",
     ...notes.map((note) => `- ${note}`),
@@ -34407,20 +34545,20 @@ function renderComment(pr, risk, lang, options = {}) {
     "",
     "</details>",
     "",
-    `> ${m.comingSoon}`,
-    "",
     `<sub>${m.updatedFor(code(pr.headSha.slice(0, 7)))} \xB7 Kod Bek\xE7isi</sub>`
   ].join("\n");
 }
 
 // src/score.ts
 var RANK = { low: 0, medium: 1, high: 2 };
-function assessRisk(signals, config) {
+function assessRisk(signals, config, ai = "no") {
   const scored = signals.map((signal) => ({ signal, points: Math.round(signal.points * config.weights[signal.id]) })).filter((s) => s.points > 0).sort((a, b) => b.points - a.points);
-  const score = Math.min(100, scored.reduce((n, s) => n + s.points, 0));
+  const multiplier = ai === "no" ? 1 : config.aiMultiplier[ai];
+  const sum = scored.reduce((n, s) => n + s.points, 0);
+  const score = Math.min(100, Math.round(sum * multiplier));
   const { medium, high } = config.thresholds;
   const level = score >= high ? "high" : score >= medium ? "medium" : "low";
-  return { score, level, signals: scored };
+  return { score, level, signals: scored, multiplier };
 }
 function parseFailOn(value) {
   const v = value.trim().toLowerCase();
@@ -34465,13 +34603,16 @@ async function run({ eventName, payload, inputs, client, logger }) {
     `PR #${pr.number}: ${pr.totals.files} files, +${pr.totals.additions}/-${pr.totals.deletions}, ${pr.totals.commits} commits`
   );
   const config = await loadConfig(client, configPath, pr.baseSha, logger);
-  const risk = assessRisk(evaluateSignals(pr, config), config);
+  const ai = detectAi(pr);
+  logger.info(`AI authorship: ${ai.verdict}${ai.tools.length ? ` (${ai.tools.join(", ")})` : ""}.`);
+  const risk = assessRisk(evaluateSignals(pr, config), config, ai.verdict);
   logger.info(`Risk score ${risk.score}/100 (${risk.level}).`);
   const failed = failOn !== null && reaches(risk.level, failOn);
   const review = {
-    body: renderComment(pr, risk, lang, { failedAt: failed ? failOn : null }),
+    body: renderComment(pr, risk, lang, { ai, failedAt: failed ? failOn : null }),
     score: risk.score,
     level: risk.level,
+    ai: ai.verdict,
     failMessage: failed ? `Risk level is ${risk.level} (${risk.score}/100), which reaches fail-on: ${failOn}.` : null
   };
   let result;
@@ -34511,6 +34652,7 @@ async function main() {
   setOutput("comment-id", result.status === "commented" ? String(result.commentId) : "");
   setOutput("score", String(result.score));
   setOutput("level", result.level);
+  setOutput("ai-authored", result.ai);
   if (result.failMessage) setFailed(result.failMessage);
 }
 main().catch((error2) => {

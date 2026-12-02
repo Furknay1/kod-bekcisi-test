@@ -99,6 +99,30 @@ export type Signal =
 
 export type SignalId = Signal['id'];
 
+export type AiVerdict = 'yes' | 'likely' | 'no';
+
+export type AiEvidenceKind = 'bot-author' | 'commit-author' | 'co-author' | 'commit-message' | 'branch' | 'pr-body';
+
+export interface AiEvidence {
+  kind: AiEvidenceKind;
+  /** Tool the trace points to, such as "Claude" or "GitHub Copilot"; "AI" when unnamed. */
+  tool: string;
+  /** What was found: a login, trailer, branch name or phrase. */
+  detail: string;
+  /** Strong traces alone mean "yes"; weak ones mean "likely". */
+  strength: 'strong' | 'weak';
+  /** First commit carrying this trace, for commit-based evidence. */
+  sha?: string;
+  /** How many commits carry the same trace. */
+  count: number;
+}
+
+export interface AiDetection {
+  verdict: AiVerdict;
+  tools: string[];
+  evidence: AiEvidence[];
+}
+
 /** Fields read from the `pull_request` webhook payload. */
 export interface PullRequestPayload {
   number: number;
